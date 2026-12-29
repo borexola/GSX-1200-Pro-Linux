@@ -1,0 +1,16 @@
+__pycache__/
+*.pyc
+*.local.md
+third-party/
+build/
+dist/
+AGENTS.md
+runbooks.local/
+.claude/
+.env
+.env.*
+local.env
+*.key
+*.pem
+*.p12
+*.pfx

@@ -1,0 +1,135 @@
+--- a/sound/usb/card.c
++++ b/sound/usb/card.c
+@@ -55,9 +55,11 @@
+ #include "power.h"
+ #include "stream.h"
+ #include "media.h"
++#include "mixer_gsx1200.h"
+ 
+ MODULE_AUTHOR("Takashi Iwai <tiwai@suse.de>");
+-MODULE_DESCRIPTION("USB Audio");
++MODULE_DESCRIPTION("Sennheiser/EPOS GSX 1200 Pro (snd-usb-audio with volume ring and display)");
++MODULE_VERSION(GSX1200_VERSION);
+ MODULE_LICENSE("GPL");
+ 
+ static int index[SNDRV_CARDS] = SNDRV_DEFAULT_IDX;	/* Index 0-MAX */
+@@ -1325,9 +1327,12 @@
+ 	return err;
+ }
+ 
++/* GSX 1200 Pro only: every other device stays with the kernel's snd-usb-audio */
+ static const struct usb_device_id usb_audio_ids [] = {
+-#include "quirks-table.h"
+-    { .match_flags = (USB_DEVICE_ID_MATCH_INT_CLASS | USB_DEVICE_ID_MATCH_INT_SUBCLASS),
++    { .match_flags = (USB_DEVICE_ID_MATCH_DEVICE |
++		      USB_DEVICE_ID_MATCH_INT_CLASS | USB_DEVICE_ID_MATCH_INT_SUBCLASS),
++      .idVendor = 0x1395,
++      .idProduct = 0x00a1,
+       .bInterfaceClass = USB_CLASS_AUDIO,
+       .bInterfaceSubClass = USB_SUBCLASS_AUDIOCONTROL },
+     { }						/* Terminating entry */
+@@ -1339,7 +1344,7 @@
+  */
+ 
+ static struct usb_driver usb_audio_driver = {
+-	.name =		"snd-usb-audio",
++	.name =		"snd-usb-gsx1200",
+ 	.probe =	usb_audio_probe,
+ 	.disconnect =	usb_audio_disconnect,
+ 	.suspend =	usb_audio_suspend,
+@@ -1347,6 +1352,7 @@
+ 	.reset_resume =	usb_audio_resume,
+ 	.id_table =	usb_audio_ids,
+ 	.supports_autosuspend = 1,
++	.dev_groups =	snd_gsx1200_groups,
+ };
+ 
+ module_usb_driver(usb_audio_driver);
+--- a/sound/usb/mixer_maps.c
++++ b/sound/usb/mixer_maps.c
+@@ -518,12 +518,22 @@
+ 	{}
+ };
+ 
++/* Sennheiser / EPOS GSX 1200 Pro: mixer_gsx1200.c provides volume and mute of FU 12 */
++static const struct usbmix_name_map gsx1200_map[] = {
++	{ 12, NULL },
++	{ 0 }
++};
++
+ /*
+  * Control map entries
+  */
+ 
+ static const struct usbmix_ctl_map usbmix_ctl_maps[] = {
+ 	{
++		.id = USB_ID(0x1395, 0x00a1),
++		.map = gsx1200_map,
++	},
++	{
+ 		.id = USB_ID(0x041e, 0x3000),
+ 		.map = extigy_map,
+ 	},
+--- a/sound/usb/mixer_quirks.c
++++ b/sound/usb/mixer_quirks.c
+@@ -38,6 +38,7 @@
+ #include "mixer_scarlett2.h"
+ #include "mixer_us16x08.h"
+ #include "mixer_s1810c.h"
++#include "mixer_gsx1200.h"
+ #include "helper.h"
+ #include "fcp.h"
+ 
+@@ -4360,6 +4361,9 @@
+ 		return err;
+ 
+ 	switch (mixer->chip->usb_id) {
++	case USB_ID(0x1395, 0x00a1): /* Sennheiser / EPOS GSX 1200 Pro */
++		err = snd_gsx1200_controls_create(mixer);
++		break;
+ 	/* Tascam US-16x08 */
+ 	case USB_ID(0x0644, 0x8047):
+ 		err = snd_us16x08_controls_create(mixer);
+--- a/sound/usb/pcm.c
++++ b/sound/usb/pcm.c
+@@ -24,6 +24,7 @@
+ #include "power.h"
+ #include "media.h"
+ #include "implicit.h"
++#include "mixer_gsx1200.h"
+ 
+ #define SUBSTREAM_FLAG_DATA_EP_STARTED	0
+ #define SUBSTREAM_FLAG_SYNC_EP_STARTED	1
+@@ -685,6 +686,10 @@
+ 	if (ret < 0)
+ 		return ret;
+ 
++	ret = snd_gsx1200_start(subs);
++	if (ret < 0)
++		return ret;
++
+  again:
+ 	if (subs->sync_endpoint) {
+ 		ret = snd_usb_endpoint_prepare(chip, subs->sync_endpoint);
+@@ -1632,6 +1637,8 @@
+ 				bytes = copy_to_urb_quirk(subs, urb, stride, bytes);
+ 			/* bytes is now amount of outgoing data */
+ 		}
++		if (snd_gsx1200_silent(ep))
++			memset(urb->transfer_buffer, 0, bytes);
+ 
+ 		subs->last_frame_number = usb_get_current_frame_number(subs->dev);
+ 
+--- a/sound/usb/usbaudio.h
++++ b/sound/usb/usbaudio.h
+@@ -75,6 +75,10 @@
+ 
+ 	unsigned int num_intf_to_ctrl;
+ 	struct snd_intf_to_ctrl intf_to_ctrl[MAX_CARD_INTERFACES];
++
++	bool gsx1200_ready; /* PCM gate; healthy gain writes may stay open */
++	bool gsx1200_refused;
++	u32 gsx1200_ring_event; /* atomic confirmed-wheel snapshot for the OSD */
+ };
+ 
+ #define USB_AUDIO_IFACE_UNUSED	((void *)-1L)

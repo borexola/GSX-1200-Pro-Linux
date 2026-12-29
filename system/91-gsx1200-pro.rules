@@ -1,0 +1,16 @@
+# Sennheiser/EPOS GSX 1200 Pro (installed by GSX-1200-Pro-Linux, removed by its uninstall.sh)
+# Must sort after 90-pipewire-alsa.rules, which picks PipeWire's own profile set.
+
+SUBSYSTEM!="sound", GOTO="gsx1200_end"
+ACTION=="remove", GOTO="gsx1200_end"
+KERNEL!="card*", GOTO="gsx1200_end"
+
+# Channel order and 2.0 HD, with our driver as well as with the kernel's own
+ATTRS{idVendor}=="1395", ATTRS{idProduct}=="00a1", ENV{ACP_PROFILE_SET}="gsx1200-pro.conf"
+
+# Only with our driver, which only ever drives this amp: its volume runs from 0
+# to 100 like the display, so the desktop percent must go there unchanged
+# instead of through the dB scale.
+DRIVERS=="snd-usb-gsx1200", ENV{ACP_IGNORE_DB}="1"
+
+LABEL="gsx1200_end"

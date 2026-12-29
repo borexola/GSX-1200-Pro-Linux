@@ -1,0 +1,11 @@
+[Unit]
+Description=Runs commands for the tests outside this VM
+After=systemd-udevd.service
+
+[Service]
+ExecStart=/usr/local/sbin/gsx-test-agent
+Restart=always
+RestartSec=1
+
+[Install]
+WantedBy=multi-user.target

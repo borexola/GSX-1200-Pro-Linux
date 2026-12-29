@@ -1,0 +1,5 @@
+package=linux-source-7.0.0
+version=7.0.0-56.56
+origin=http://archive.ubuntu.com/ubuntu/pool/main/l/linux/linux-source-7.0.0_7.0.0-56.56_all.deb
+deb-sha256=19e525c024b7d9451f8ee8359f41325e329f39b966f09931782ba9f1e2bd2dc7
+path=sound/usb (unmodified; midi.c and the subdirectories are left out, they belong to other modules)

@@ -1,0 +1,8 @@
+{
+  "SPDX-License-Identifier": "GPL-2.0-only",
+  "uuid": "gsx1200-osd@local",
+  "name": "GSX 1200 Wheel Indicator",
+  "description": "Shows the native volume indicator when the GSX 1200 Pro wheel changes the confirmed volume.",
+  "shell-version": ["50"],
+  "session-modes": ["user"]
+}

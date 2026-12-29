@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=GSX Control
+GenericName=Amp control
+Comment=Volume, sound mode and driver of the Sennheiser GSX 1200 Pro
+Exec=/usr/local/bin/gsx-control
+Icon=local.gsxcontrol.GsxControl
+Terminal=false
+Categories=AudioVideo;Audio;Mixer;
+Keywords=sennheiser;epos;gsx;amp;headset;volume;surround;7.1;
+StartupNotify=true

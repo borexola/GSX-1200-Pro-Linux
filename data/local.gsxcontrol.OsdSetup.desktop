@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=GSX Wheel Indicator Setup
+Comment=Enable the wheel indicator once after installation
+Exec=/usr/local/lib/gsx1200/gsx-osd-setup
+TryExec=/usr/local/lib/gsx1200/gsx-osd-setup
+OnlyShowIn=GNOME;
+NoDisplay=true
+Terminal=false
+X-GNOME-Autostart-Phase=Applications

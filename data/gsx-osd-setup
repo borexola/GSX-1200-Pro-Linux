@@ -1,0 +1,123 @@
+#!/usr/bin/python3 -I
+# SPDX-License-Identifier: GPL-2.0-only
+"""One-time, unprivileged GNOME wheel-indicator setup after installation."""
+import os
+from pathlib import Path
+import sys
+import time
+
+UUID = "gsx1200-osd@local"
+EXTENSION_PATH = "/usr/local/share/gnome-shell/extensions/" + UUID
+
+
+def configure(settings, shell, remember):
+    """Return 'wait' only while Shell is still discovering the extension."""
+    # Never undo a previous choice, including one made before this helper existed.
+    if UUID in settings.get_strv("disabled-extensions") or UUID in settings.get_strv("enabled-extensions"):
+        remember()
+        return "done"
+    if settings.get_boolean("disable-user-extensions"):
+        return "skip"
+    if not settings.is_writable("enabled-extensions") or not settings.is_writable("disabled-extensions"):
+        return "skip"
+    version = shell.version()
+    if version.split(".", 1)[0] != "50":
+        return "skip"
+    info = shell.info()
+    if not info:
+        return "wait"
+    if info.get("path") != EXTENSION_PATH or info.get("type") != 1 or info.get("state") in (3, 4, 99):
+        return "skip"
+    # Recheck preferences after the readiness calls, immediately before enabling.
+    if UUID in settings.get_strv("disabled-extensions"):
+        remember()
+        return "done"
+    if settings.get_boolean("disable-user-extensions"):
+        return "skip"
+    if UUID in settings.get_strv("enabled-extensions"):
+        remember()
+        return "done"
+    if not settings.is_writable("enabled-extensions") or not settings.is_writable("disabled-extensions"):
+        return "skip"
+    if shell.enable() and UUID in settings.get_strv("enabled-extensions") and \
+            UUID not in settings.get_strv("disabled-extensions"):
+        remember()
+        return "done"
+    return "skip"
+
+
+def main():
+    if os.geteuid() == 0 or "GNOME" not in os.environ.get("XDG_CURRENT_DESKTOP", "").split(":"):
+        return 0
+    state = Path(os.environ.get("XDG_STATE_HOME", ""))
+    if not state.is_absolute():
+        state = Path.home() / ".local/state"
+    marker = state / "gsx1200/osd-setup-v1.done"
+    if marker.exists():
+        return 0
+    try:
+        import gi
+        gi.require_version("GUdev", "1.0")
+        from gi.repository import Gio, GLib, GUdev  # noqa: F401
+        source = Gio.SettingsSchemaSource.get_default()
+        schema = source.lookup("org.gnome.shell", True) if source else None
+        if schema is None:
+            return 0
+        settings = Gio.Settings.new_full(schema, None, None)
+        bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+
+        class Shell:
+            def call(self, interface, method, signature, values):
+                remaining = int((deadline - time.monotonic()) * 1000)
+                if remaining <= 0:
+                    raise TimeoutError("Shell setup deadline reached")
+                return bus.call_sync(
+                    "org.gnome.Shell", "/org/gnome/Shell", interface, method,
+                    GLib.Variant(signature, values), None, Gio.DBusCallFlags.NO_AUTO_START,
+                    min(1000, remaining), None).unpack()[0]
+
+            def version(self):
+                return self.call("org.freedesktop.DBus.Properties", "Get", "(ss)",
+                                 ("org.gnome.Shell.Extensions", "ShellVersion"))
+
+            def info(self):
+                return self.call("org.gnome.Shell.Extensions", "GetExtensionInfo", "(s)", (UUID,))
+
+            def enable(self):
+                enabled = self.call("org.gnome.Shell.Extensions", "EnableExtension", "(s)", (UUID,))
+                # The D-Bus reply can precede dconf's notification. Wait briefly
+                # for the saved preference, within the overall setup deadline.
+                context = GLib.MainContext.default()
+                until = min(deadline, time.monotonic() + 1)
+                while enabled and time.monotonic() < until:
+                    if UUID in settings.get_strv("disabled-extensions") or \
+                            settings.get_boolean("disable-user-extensions") or \
+                            UUID in settings.get_strv("enabled-extensions"):
+                        break
+                    if context.pending():
+                        context.iteration(False)
+                    else:
+                        time.sleep(min(0.02, max(0, until - time.monotonic())))
+                return enabled
+
+        def remember():
+            marker.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            # An empty marker is sufficient; an interrupted write is harmless.
+            marker.touch(mode=0o600, exist_ok=True)
+
+        deadline = time.monotonic() + 15
+        while time.monotonic() < deadline:
+            try:
+                if configure(settings, Shell(), remember) != "wait":
+                    return 0
+            except GLib.Error:
+                pass  # Shell may not yet own its bus name during login.
+            time.sleep(min(1, max(0, deadline - time.monotonic())))
+        print("GSX wheel indicator: Shell was not ready; setup will retry at next login.", file=sys.stderr)
+    except Exception as error:
+        print(f"GSX wheel indicator setup unavailable: {error}", file=sys.stderr)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

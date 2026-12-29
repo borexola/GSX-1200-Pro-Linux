@@ -1,0 +1,9 @@
+#!/usr/bin/python3 -I
+# SPDX-License-Identifier: GPL-2.0-only
+"""Starts GSX Control.  -I: neither the current folder nor the user's Python folders are searched for modules."""
+import sys
+
+sys.path.insert(0, "/usr/local/lib/gsx1200")
+from gsxcontrol.app import main  # noqa: E402
+
+raise SystemExit(main(sys.argv))

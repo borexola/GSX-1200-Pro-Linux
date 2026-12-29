@@ -1,0 +1,72 @@
+# SPDX-License-Identifier: GPL-2.0-only
+name: Linux CI
+
+on:
+  pull_request:
+  push:
+    branches: [main, beta]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    container: ubuntu:26.04
+    timeout-minutes: 20
+    steps:
+      - name: Install Ubuntu test and build dependencies
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            ca-certificates git build-essential linux-headers-generic kmod libelf-dev \
+            pahole patch zstd openssl shellcheck desktop-file-utils python3 \
+            python3-gi gir1.2-gtk-4.0 gir1.2-adw-1 libpulse-mainloop-glib0 \
+            liblua5.4-0 gjs gir1.2-gudev-1.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Test installer, app, driver and wheel indicator
+        shell: bash
+        run: |
+          scratch=$(mktemp -d)
+          chown nobody:nogroup "$scratch"
+          # The container runs the host kernel. Compile against Ubuntu 26.04's installed headers instead.
+          headers=$(find /lib/modules -maxdepth 1 -name '7.0.0-*-generic' -printf '%f\n' | sort -V | tail -n 1)
+          test -n "$headers"
+          test -d "/lib/modules/$headers/build/include"
+          git config --system --add safe.directory "$PWD"
+          # The privacy test treats USER as the checkout owner's name. Use a synthetic CI name.
+          ci_user="gsx-ci-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          runuser -u nobody -- env USER="$ci_user" TMPDIR="$scratch" GSX_BUILD_KERNEL="$headers" \
+            python3 -B -m unittest discover -v -s tests/unit -t .
+          runuser -u nobody -- env TMPDIR="$scratch" gjs -m tests/osd/test-ring.js
+          runuser -u nobody -- python3 -B -c 'from gsxcontrol import app, driver, window'
+          desktop-file-validate data/*.desktop
+          shellcheck scripts/package-release.sh
+      - name: Build and verify the installable source archive
+        shell: bash
+        run: |
+          if [[ "$GITHUB_REF_TYPE" = tag ]]; then
+            bash scripts/package-release.sh dist "$GITHUB_REF_NAME"
+          else
+            bash scripts/package-release.sh dist
+          fi
+          archive="GSX-1200-Pro-Linux-$(cat VERSION)"
+          scratch=$(mktemp -d)
+          (cd dist && sha256sum -c SHA256SUMS)
+          tar -xzf "dist/$archive.tar.gz" -C "$scratch"
+          bash -n "$scratch/$archive/install.sh"
+          bash -n "$scratch/$archive/uninstall.sh"
+          "$scratch/$archive/scripts/stage.sh" "$scratch/dkms"
+          grep -Fx "PACKAGE_VERSION=\"$(cat VERSION)\"" "$scratch/dkms/dkms.conf"
+          (cd "$scratch/dkms/source/7.0.0" && sha256sum --quiet -c SHA256SUMS)
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: gsx1200-source
+          path: |
+            dist/GSX-1200-Pro-Linux-*.tar.gz
+            dist/SHA256SUMS
+          if-no-files-found: error
